@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>fluid audio visualizer</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <!-- blank pixel grid across the whole window -->
+  <canvas id="gl-canvas"></canvas>
+
+  <!-- overlay ui -->
+  <div class="ui" id="hud">
+    <!-- playback + sliders -->
+    <section class="top-left">
+      <div class="transport">
+        <button id="btn-play" class="icon-btn" type="button" aria-label="Play" title="Play">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <polygon points="4,2 22,12 4,22" />
+          </svg>
+        </button>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause" title="Pause">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <rect x="4" y="2" width="5.5" height="20" />
+            <rect x="14.5" y="2" width="5.5" height="20" />
+          </svg>
+        </button>
+        <button id="btn-record" class="icon-btn record-btn" type="button" aria-label="Record 5s loop" title="Record 5s loop">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="sliders">
+        <label class="slider-group">
+          <span>viscosity</span>
+          <input type="range" id="viscosity" min="0.1" max="0.8" step="0.01" value="0.42" />
+        </label>
+        <label class="slider-group">
+          <span>reactivity</span>
+          <input type="range" id="reactivity" min="0.5" max="2.5" step="0.1" value="1.2" />
+        </label>
+      </div>
+    </section>
+
+    <!-- recent list + audio sources -->
+    <section class="top-right">
+      <div class="recent hidden" id="recent-container">
+        <button id="btn-recent-toggle" class="recent-toggle" type="button" aria-expanded="true">
+          <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <polygon points="2,4 22,4 12,21" />
+          </svg>
+          <span>recently uploaded</span>
+        </button>
+        <ul id="recent-list" class="recent-list"></ul>
+      </div>
+
+      <div class="actions">
+        <label class="text-action">
+          upload audio
+          <input type="file" id="audio-upload" accept="audio/*" hidden />
+        </label>
+        <button id="btn-mic" class="text-action" type="button">live mic</button>
+      </div>
+    </section>
+
+    <!-- title + stack -->
+    <header class="bottom-left">
+      <h1>fluid audio visualizer</h1>
+      <p class="tech-stack">webgl2 · glsl · web audio · vite</p>
+    </header>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

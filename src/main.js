@@ -1,0 +1,250 @@
+import vertSource from './shaders/quad.vert?raw';
+import fragSource from './shaders/liquid.frag?raw';
+import { AudioEngine } from './audioEngine.js';
+import { WebGLRenderer } from './webglRenderer.js';
+import { recordCanvasLoop } from './recorder.js';
+import { getUserTracks, isFirebaseEnabled, saveUserTrack } from './firebaseStorage.js';
+
+const MAX_RECENT_TRACKS = 3;
+
+const canvas = document.getElementById('gl-canvas');
+const renderer = new WebGLRenderer(canvas, vertSource, fragSource);
+const audio = new AudioEngine();
+
+// floating metaballs (pos, velocity, radius)
+const blobs = Array.from({ length: 8 }, () => ({
+  x: (Math.random() - 0.5) * 1.2,
+  y: (Math.random() - 0.5) * 1.2,
+  vx: (Math.random() - 0.5) * 0.008,
+  vy: (Math.random() - 0.5) * 0.008,
+  r: 0.14 + Math.random() * 0.1,
+}));
+// flat xyz array for webgl uniform
+const blobData = new Float32Array(8 * 3);
+
+const hud = document.getElementById('hud');
+const viscosityInput = document.getElementById('viscosity');
+const reactivityInput = document.getElementById('reactivity');
+const playBtn = document.getElementById('btn-play');
+const pauseBtn = document.getElementById('btn-pause');
+const recordBtn = document.getElementById('btn-record');
+const micBtn = document.getElementById('btn-mic');
+const uploadInput = document.getElementById('audio-upload');
+const recentContainer = document.getElementById('recent-container');
+const recentToggle = document.getElementById('btn-recent-toggle');
+const recentList = document.getElementById('recent-list');
+
+// recent track list (max 3)
+let recentFiles = [];
+let activeFileName = null;
+let playingBlobUrl = null;
+
+function revokeIfUnused(item) {
+  if (item?.isLocal && item.url && item.url !== playingBlobUrl) {
+    URL.revokeObjectURL(item.url);
+  }
+}
+
+// highlight active transport button
+function setTransportState(isPlaying) {
+  playBtn.classList.toggle('active', isPlaying);
+  pauseBtn.classList.toggle('active', !isPlaying && audio.mode !== null);
+}
+
+// rebuild clickable recent tracks list
+function renderRecentFiles() {
+  recentContainer.classList.toggle('hidden', recentFiles.length === 0);
+  recentList.textContent = '';
+
+  for (const item of recentFiles.slice(0, MAX_RECENT_TRACKS)) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'recent-item';
+    if (item.name === activeFileName && audio.mode === 'file') {
+      btn.classList.add('active');
+    }
+    btn.textContent = item.name;
+    btn.onclick = async () => {
+      try {
+        await audio.playUrl(item.url);
+        playingBlobUrl = item.isLocal ? item.url : null;
+        activeFileName = item.name;
+        micBtn.classList.remove('active');
+        setTransportState(true);
+        renderRecentFiles();
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    li.appendChild(btn);
+    recentList.appendChild(li);
+  }
+}
+
+// pull saved tracks from firestore on load
+async function loadSavedTracks() {
+  const saved = await getUserTracks();
+  if (saved.length === 0) return;
+
+  // skip overwriting if user already uploaded locally during load
+  if (recentFiles.some((item) => item.isLocal)) return;
+
+  recentFiles = saved.slice(0, MAX_RECENT_TRACKS).map((track) => ({
+    name: track.name,
+    url: track.url,
+    isLocal: false,
+  }));
+  renderRecentFiles();
+}
+
+loadSavedTracks();
+
+// h key hides/shows ui
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'h') hud.classList.toggle('hidden');
+});
+
+// expand/collapse recent list
+recentToggle.onclick = () => {
+  const expanded = recentToggle.getAttribute('aria-expanded') === 'true';
+  recentToggle.setAttribute('aria-expanded', String(!expanded));
+  recentList.classList.toggle('collapsed', expanded);
+};
+
+playBtn.onclick = async () => {
+  try {
+    if (audio.mode) {
+      await audio.resume();
+    } else if (recentFiles.length > 0) {
+      const latest = recentFiles[0];
+      await audio.playUrl(latest.url);
+      playingBlobUrl = latest.isLocal ? latest.url : null;
+      activeFileName = latest.name;
+      renderRecentFiles();
+    } else {
+      await audio.playUrl('/demo-track.mp3');
+      playingBlobUrl = null;
+    }
+    setTransportState(true);
+  } catch (err) {
+    console.error(err);
+  }
+};
+
+pauseBtn.onclick = () => {
+  audio.pause();
+  setTransportState(false);
+};
+
+micBtn.onclick = async () => {
+  if (audio.mode === 'mic') {
+    audio.disconnectSource();
+    micBtn.classList.remove('active');
+    setTransportState(false);
+    return;
+  }
+  try {
+    await audio.useMicrophone();
+    playingBlobUrl = null;
+    activeFileName = null;
+    micBtn.classList.add('active');
+    setTransportState(true);
+    renderRecentFiles();
+  } catch (err) {
+    console.error(err);
+  }
+};
+
+// play upload immediately, then sync to firebase in background
+uploadInput.onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const localUrl = URL.createObjectURL(file);
+  const existingIndex = recentFiles.findIndex((item) => item.name === file.name);
+  if (existingIndex !== -1) {
+    const [removed] = recentFiles.splice(existingIndex, 1);
+    revokeIfUnused(removed);
+  }
+  recentFiles.unshift({ name: file.name, url: localUrl, isLocal: true });
+  while (recentFiles.length > MAX_RECENT_TRACKS) {
+    revokeIfUnused(recentFiles.pop());
+  }
+
+  activeFileName = file.name;
+  playingBlobUrl = localUrl;
+  uploadInput.value = '';
+
+  try {
+    await audio.playUrl(localUrl);
+    micBtn.classList.remove('active');
+    setTransportState(true);
+  } catch (err) {
+    console.error(err);
+  }
+  renderRecentFiles();
+
+  // upload + refresh list from firestore when firebase is configured
+  if (isFirebaseEnabled) {
+    saveUserTrack(file)
+      .then(async (saved) => {
+        if (!saved) return;
+        const fresh = await getUserTracks();
+        if (fresh.length === 0) return;
+        for (const item of recentFiles) revokeIfUnused(item);
+        recentFiles = fresh.slice(0, MAX_RECENT_TRACKS).map((track) => ({
+          name: track.name,
+          url: track.url,
+          isLocal: false,
+        }));
+        renderRecentFiles();
+      })
+      .catch((err) => {
+        console.warn('cloud upload skipped:', err);
+      });
+  }
+};
+
+recordBtn.onclick = async () => {
+  recordBtn.disabled = true;
+  await recordCanvasLoop(canvas, 5000, (isRecording) => {
+    recordBtn.classList.toggle('recording', isRecording);
+  });
+  recordBtn.disabled = false;
+};
+
+// main render loop
+const startTime = performance.now();
+function animate(now) {
+  const elapsed = (now - startTime) * 0.001;
+  const levels = audio.update(parseFloat(reactivityInput.value));
+  const speedBoost = 1.0 + levels.bass * 2.5;
+
+  // move blobs and bounce off edges
+  for (let i = 0; i < blobs.length; i++) {
+    const b = blobs[i];
+    b.x += b.vx * speedBoost;
+    b.y += b.vy * speedBoost;
+
+    if (Math.abs(b.x) > 0.85) b.vx *= -1;
+    if (Math.abs(b.y) > 0.85) b.vy *= -1;
+
+    blobData[i * 3] = b.x;
+    blobData[i * 3 + 1] = b.y;
+    blobData[i * 3 + 2] = b.r;
+  }
+
+  renderer.render({
+    time: elapsed,
+    bass: levels.bass,
+    mid: levels.mid,
+    treble: levels.treble,
+    shockwave: levels.shockwave,
+    viscosity: parseFloat(viscosityInput.value),
+    blobData,
+  });
+
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
