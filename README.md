@@ -1,0 +1,16 @@
+# fluid audio visualizer
+
+A browser-based fluid audio visualizer that reacts to uploaded songs or live microphone input at 60 FPS.
+
+# featuers
+- renders 8 dynamic metaballs (blobs) in webgl2 using glsl signed distance fields (sdfs), `smin` blending, and 3d fresnel shading
+- processes live microphone input, uploaded audio, via web audio api (`AnalyserNode`) across various frequency bands
+- tracks a 43-frame energy buffer to detect drum kicks, bass spikes, and trigger radial screen ripples
+- captures webgl frames directly from the canvas via `MediaRecorder` (`60 FPS`) and downloads a `.webm` clip
+- saves each visitor's past uploaded tracks using firebase anonymous auth, storage, & firestore.
+
+## setup
+```bash
+npm install
+npm run dev
+```
