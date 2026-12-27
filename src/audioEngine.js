@@ -28,6 +28,8 @@ export class AudioEngine {
       this.analyser.fftSize = 512;
       this.analyser.smoothingTimeConstant = 0.8;
       this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
+      // second output that the recorder listens to
+      this.recordingDest = this.ctx.createMediaStreamDestination();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
@@ -45,6 +47,7 @@ export class AudioEngine {
     this.source = this.ctx.createMediaElementSource(this.audioEl);
     this.source.connect(this.analyser);
     this.source.connect(this.ctx.destination);
+    this.source.connect(this.recordingDest);
     this.mode = 'file';
     await this.audioEl.play();
   }
@@ -57,7 +60,14 @@ export class AudioEngine {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     this.source = this.ctx.createMediaStreamSource(this.stream);
     this.source.connect(this.analyser);
+    this.source.connect(this.recordingDest);
     this.mode = 'mic';
+  }
+
+  // audio stream for recordings, stays the same when the track or mic changes
+  getRecordingStream() {
+    if (!this.ctx) this.initContext();
+    return this.recordingDest.stream;
   }
 
   async resume() {

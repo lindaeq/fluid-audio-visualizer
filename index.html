@@ -15,22 +15,20 @@
     <!-- playback + sliders -->
     <section class="top-left">
       <div class="transport">
-        <button id="btn-play" class="icon-btn" type="button" aria-label="Play" title="Play">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-            <polygon points="4,2 22,12 4,22" />
-          </svg>
-        </button>
-        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause" title="Pause">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-            <rect x="4" y="2" width="5.5" height="20" />
-            <rect x="14.5" y="2" width="5.5" height="20" />
+        <button id="btn-play" class="icon-btn play-btn" type="button" aria-label="Play" title="Play">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon class="i-play" points="4,2 22,12 4,22" />
+            <path class="i-pause" d="M4 2h5.5v20H4zM14.5 2H20v20h-5.5z" />
           </svg>
         </button>
         <button id="btn-record" class="icon-btn record-btn" type="button" aria-label="Record 5s loop" title="Record 5s loop">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <circle cx="12" cy="12" r="10" />
           </svg>
         </button>
+        <span id="record-status" class="record-status" role="status" hidden>
+          recording.... <span id="record-count">[5]</span>
+        </span>
       </div>
 
       <div class="sliders">

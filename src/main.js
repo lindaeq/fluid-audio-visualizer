@@ -26,7 +26,8 @@ const hud = document.getElementById('hud');
 const viscosityInput = document.getElementById('viscosity');
 const reactivityInput = document.getElementById('reactivity');
 const playBtn = document.getElementById('btn-play');
-const pauseBtn = document.getElementById('btn-pause');
+const recordStatus = document.getElementById('record-status');
+const recordCount = document.getElementById('record-count');
 const recordBtn = document.getElementById('btn-record');
 const micBtn = document.getElementById('btn-mic');
 const uploadInput = document.getElementById('audio-upload');
@@ -45,10 +46,13 @@ function revokeIfUnused(item) {
   }
 }
 
-// highlight active transport button
+// one button that swaps between play and pause
+let playing = false;
 function setTransportState(isPlaying) {
-  playBtn.classList.toggle('active', isPlaying);
-  pauseBtn.classList.toggle('active', !isPlaying && audio.mode !== null);
+  playing = isPlaying;
+  playBtn.classList.toggle('playing', isPlaying);
+  playBtn.setAttribute('aria-label', isPlaying ? 'Pause' : 'Play');
+  playBtn.title = isPlaying ? 'Pause' : 'Play';
 }
 
 // rebuild clickable recent tracks list
@@ -113,6 +117,11 @@ recentToggle.onclick = () => {
 };
 
 playBtn.onclick = async () => {
+  if (playing) {
+    audio.pause();
+    setTransportState(false);
+    return;
+  }
   try {
     if (audio.mode) {
       await audio.resume();
@@ -130,11 +139,6 @@ playBtn.onclick = async () => {
   } catch (err) {
     console.error(err);
   }
-};
-
-pauseBtn.onclick = () => {
-  audio.pause();
-  setTransportState(false);
 };
 
 micBtn.onclick = async () => {
@@ -206,12 +210,36 @@ uploadInput.onchange = async (e) => {
   }
 };
 
+const RECORD_MS = 5000;
+
 recordBtn.onclick = async () => {
   recordBtn.disabled = true;
-  await recordCanvasLoop(canvas, 5000, (isRecording) => {
-    recordBtn.classList.toggle('recording', isRecording);
-  });
-  recordBtn.disabled = false;
+  let timer;
+
+  try {
+    await recordCanvasLoop(canvas, audio.getRecordingStream(), RECORD_MS, (isRecording) => {
+      recordBtn.classList.toggle('recording', isRecording);
+      recordStatus.hidden = !isRecording;
+      clearInterval(timer);
+      if (!isRecording) return;
+
+      // count down [5] [4] [3] [2] [1]
+      const end = performance.now() + RECORD_MS;
+      const tick = () => {
+        const left = Math.max(1, Math.ceil((end - performance.now()) / 1000));
+        recordCount.textContent = `[${left}]`;
+      };
+      tick();
+      timer = setInterval(tick, 100);
+    });
+  } catch (err) {
+    console.error(err);
+    recordBtn.classList.remove('recording');
+    recordStatus.hidden = true;
+    clearInterval(timer);
+  } finally {
+    recordBtn.disabled = false;
+  }
 };
 
 // main render loop

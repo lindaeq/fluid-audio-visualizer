@@ -305,28 +305,17 @@ input[type='range']::-moz-range-thumb:hover {
   color: rgba(245, 245, 245, 0.88);
 }
 
-/* tighter spacing on mobile */
-@media (max-width: 640px) {
-  .top-left {
-    top: 24px;
-    left: 24px;
-  }
+.record-btn svg {
+  width: calc(16 * var(--u));
+  height: calc(16 * var(--u));
+}
 
-  .top-right {
-    top: 24px;
-    right: 24px;
-  }
+.record-status {
+  font-size: calc(11 * var(--u));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 
-  .bottom-left {
-    bottom: 24px;
-    left: 24px;
-  }
-
-  .sliders {
-    width: 160px;
-  }
-
-  .recent-toggle {
-    font-size: 1.1rem;
-  }
+.record-status span {
+  margin-left: calc(12 * var(--u));
 }

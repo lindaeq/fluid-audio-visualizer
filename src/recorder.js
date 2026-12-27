@@ -1,10 +1,11 @@
-// captures canvas to webm and auto-downloads
-export function recordCanvasLoop(canvas, durationMs = 5000, onProgress) {
+// captures canvas + audio to webm and auto-downloads
+export function recordCanvasLoop(canvas, audioStream, durationMs = 5000, onProgress) {
   return new Promise((resolve) => {
-    const stream = canvas.captureStream(60);
+    const video = canvas.captureStream(60).getVideoTracks();
+    const stream = new MediaStream([...video, ...audioStream.getAudioTracks()]);
     // prefer vp9 if supported
-    const mimeType = MediaRecorder.isTypeSupported('video/webm; codecs=vp9')
-      ? 'video/webm; codecs=vp9'
+    const mimeType = MediaRecorder.isTypeSupported('video/webm; codecs=vp9,opus')
+      ? 'video/webm; codecs=vp9,opus'
       : 'video/webm';
 
     const recorder = new MediaRecorder(stream, {
@@ -19,6 +20,9 @@ export function recordCanvasLoop(canvas, durationMs = 5000, onProgress) {
 
     // save file when done
     recorder.onstop = () => {
+      // stop canvas capture only; the audio stream is reused next time
+      video.forEach((track) => track.stop());
+      
       const blob = new Blob(chunks, { type: mimeType });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
