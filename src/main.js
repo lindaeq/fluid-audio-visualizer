@@ -35,6 +35,39 @@ const recentContainer = document.getElementById('recent-container');
 const recentToggle = document.getElementById('btn-recent-toggle');
 const recentList = document.getElementById('recent-list');
 
+// colour dots: shadow, main, highlight, complement
+const PALETTES = {
+  clear: ['#56606b', '#b9c2cc', '#ffffff', '#8fb0d0'],
+  pink: ['#8a2f6b', '#ff7ab6', '#ffd6ea', '#ffc27a'],
+  orange: ['#9c3b3f', '#ff9a62', '#ffe3c2', '#ff6f91'],
+  green: ['#177a70', '#72ffaa', '#e2ffd9', '#5fd8ff'],
+  purple: ['#4b3799', '#b67cff', '#e7d9ff', '#6fc3ff'],
+};
+const toRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+let colorName = 'clear';
+let palette = new Float32Array(PALETTES.clear.flatMap(toRgb));
+let asciiOn = false;
+
+// click a dot to tint; click it again to go back to clear glass
+const swatches = [...document.querySelectorAll('.swatch')];
+for (const swatch of swatches) {
+  swatch.onclick = () => {
+    colorName = colorName === swatch.dataset.color ? 'clear' : swatch.dataset.color;
+    palette = new Float32Array(PALETTES[colorName].flatMap(toRgb));
+    for (const s of swatches) {
+      s.setAttribute('aria-pressed', String(s.dataset.color === colorName));
+    }
+  };
+}
+
+// ascii is a setting layered on top of the current view
+const asciiBtn = document.getElementById('btn-ascii');
+asciiBtn.onclick = () => {
+  asciiOn = !asciiOn;
+  asciiBtn.setAttribute('aria-pressed', String(asciiOn));
+};
+
 // recent track list (max 3)
 let recentFiles = [];
 let activeFileName = null;
@@ -271,6 +304,9 @@ function animate(now) {
     shockwave: levels.shockwave,
     viscosity: parseFloat(viscosityInput.value),
     blobData,
+    palette,
+    tint: colorName === 'clear' ? 0 : 1,
+    ascii: asciiOn,
   });
 
   requestAnimationFrame(animate);

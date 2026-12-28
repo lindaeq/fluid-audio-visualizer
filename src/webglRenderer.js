@@ -28,7 +28,41 @@ export class WebGLRenderer {
       shockwave: this.gl.getUniformLocation(this.program, 'u_shockwave'),
       viscosity: this.gl.getUniformLocation(this.program, 'u_viscosity'),
       blobs: this.gl.getUniformLocation(this.program, 'u_blobs'),
+      palette: this.gl.getUniformLocation(this.program, 'u_palette'),
+      tint: this.gl.getUniformLocation(this.program, 'u_tint'),
+      ascii: this.gl.getUniformLocation(this.program, 'u_ascii'),
+      cell: this.gl.getUniformLocation(this.program, 'u_cell'),
+      glyphCount: this.gl.getUniformLocation(this.program, 'u_glyphCount'),
     };
+
+    this.createGlyphAtlas();
+  }
+
+  // draw the ascii characters (light to dense) into one texture strip
+  createGlyphAtlas() {
+    const glyphs = ' .:-~=+*xoa#%&@';
+    const w = 32;
+    const h = 52;
+    const atlas = document.createElement('canvas');
+    atlas.width = w * glyphs.length;
+    atlas.height = h;
+
+    const ctx = atlas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, atlas.width, h);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 44px Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    [...glyphs].forEach((c, i) => ctx.fillText(c, i * w + w / 2, h / 2, w));
+
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1f(this.uniforms.glyphCount, glyphs.length);
   }
 
   // compile a single shader
@@ -82,6 +116,12 @@ export class WebGLRenderer {
     gl.uniform1f(this.uniforms.shockwave, state.shockwave);
     gl.uniform1f(this.uniforms.viscosity, state.viscosity);
     gl.uniform3fv(this.uniforms.blobs, state.blobData);
+
+    const dpr = this.canvas.width / this.canvas.clientWidth || 1;
+    gl.uniform3fv(this.uniforms.palette, state.palette);
+    gl.uniform1f(this.uniforms.tint, state.tint);
+    gl.uniform1f(this.uniforms.ascii, state.ascii ? 1 : 0);
+    gl.uniform2f(this.uniforms.cell, 9 * dpr, 14 * dpr);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
