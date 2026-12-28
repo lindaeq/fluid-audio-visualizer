@@ -85,6 +85,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 const hud = document.getElementById('hud');
+const spectrumBars = [...document.querySelectorAll('#spectrum .bar')];
 const viscosityInput = document.getElementById('viscosity');
 const speedInput = document.getElementById('speed');
 const reactivityInput = document.getElementById('reactivity');
@@ -347,7 +348,14 @@ function animate(now) {
   lastTime = now;
   const levels = audio.update(parseFloat(reactivityInput.value));
 
-  moveBlobs(delta * parseFloat(speedInput.value) * (1 + levels.bass * 1.5));
+  spectrumBars.forEach((bar, i) => {
+    const height = 8 + (levels.bars?.[i] ?? 0) * 92;
+    bar.style.height = `${height}%`;
+  });
+
+  // keep it slower when no audio and faster when audio
+  const motion = 0.08 + (levels.activity ?? 0) * 0.9 + (levels.transient ?? 0) * 1.4;
+  moveBlobs(delta * parseFloat(speedInput.value) * motion);
   view.distance += (zoomTarget - view.distance) * 0.12;
 
   renderer.render({
@@ -367,3 +375,4 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
+
