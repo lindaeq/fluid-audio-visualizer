@@ -12,8 +12,19 @@
 
   <!-- overlay ui -->
   <div class="ui" id="hud">
-    <!-- playback + sliders -->
+    <!-- spectrum bars, playback + sliders -->
     <section class="top-left">
+      <div class="spectrum" id="spectrum" aria-hidden="true">
+        <span class="bar"></span>
+        <span class="bar"></span>
+        <span class="bar"></span>
+        <span class="bar"></span>
+        <span class="bar"></span>
+        <span class="bar"></span>
+        <span class="bar"></span>
+        <span class="bar"></span>
+      </div>
+
       <div class="transport">
         <button id="btn-play" class="icon-btn play-btn" type="button" aria-label="Play" title="Play">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -35,6 +46,10 @@
         <label class="slider-group">
           <span>viscosity</span>
           <input type="range" id="viscosity" min="0.1" max="0.8" step="0.01" value="0.42" />
+        </label>
+        <label class="slider-group">
+          <span>speed</span>
+          <input type="range" id="speed" min="0" max="3" step="0.05" value="1" />
         </label>
         <label class="slider-group">
           <span>reactivity</span>
@@ -64,18 +79,22 @@
       </div>
     </section>
 
-    <!-- colour, ascii setting and view picker -->
+    <!-- ascii toggle, 2d/3d toggle, view picker + colour dots -->
     <section class="bottom-right">
+      <div class="modes">
+        <button id="btn-ascii" class="ascii-btn" type="button" aria-pressed="false">[ascii]</button>
+        <div class="dim-toggle" role="group" aria-label="Dimensions">
+          <button id="btn-2d" class="dim-btn" type="button" data-dim="2d" aria-pressed="false">[2d]</button>
+          <button id="btn-3d" class="dim-btn" type="button" data-dim="3d" aria-pressed="true">[3d]</button>
+        </div>
+        <button class="view-btn" type="button" aria-pressed="true">basic</button>
+        <button class="view-btn" type="button" disabled title="Coming soon">lava</button>
+      </div>
       <div class="swatches" role="group" aria-label="Colour">
         <button class="swatch" type="button" data-color="pink" aria-label="Pink" aria-pressed="false"></button>
         <button class="swatch" type="button" data-color="orange" aria-label="Orange" aria-pressed="false"></button>
         <button class="swatch" type="button" data-color="green" aria-label="Green" aria-pressed="false"></button>
         <button class="swatch" type="button" data-color="purple" aria-label="Purple" aria-pressed="false"></button>
-      </div>
-      <div class="modes">
-        <button id="btn-ascii" class="ascii-btn" type="button" aria-pressed="false">[ascii]</button>
-        <button class="view-btn" type="button" aria-pressed="true"><span>2d</span> basic</button>
-        <button class="view-btn" type="button" disabled title="Coming soon"><span>3d</span> lava</button>
       </div>
     </section>
 

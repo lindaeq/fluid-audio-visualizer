@@ -11,19 +11,82 @@ const canvas = document.getElementById('gl-canvas');
 const renderer = new WebGLRenderer(canvas, vertSource, fragSource);
 const audio = new AudioEngine();
 
-// floating metaballs (pos, velocity, radius)
-const blobs = Array.from({ length: 8 }, () => ({
-  x: (Math.random() - 0.5) * 1.2,
-  y: (Math.random() - 0.5) * 1.2,
-  vx: (Math.random() - 0.5) * 0.008,
-  vy: (Math.random() - 0.5) * 0.008,
-  r: 0.14 + Math.random() * 0.1,
-}));
-// flat xyz array for webgl uniform
-const blobData = new Float32Array(8 * 3);
+// four pairs of drops; the two in each pair move in opposite directions
+const PAIRS = [
+  { r: 0.44, fx: 0.31, fy: 0.23, fz: 0.19, off: 0.4 },
+  { r: 0.36, fx: 0.23, fy: 0.37, fz: 0.29, off: 2.1 },
+  { r: 0.3, fx: 0.41, fy: 0.29, fz: 0.33, off: 3.7 },
+  { r: 0.24, fx: 0.37, fy: 0.43, fz: 0.47, off: 5.2 },
+];
+// x, y, z, radius for each of the 8 drops
+const blobData = new Float32Array(8 * 4);
+let motionPhase = 0;
+
+function moveBlobs(step) {
+  motionPhase += step;
+  PAIRS.forEach((p, i) => {
+    const x = 0.95 * Math.sin(motionPhase * p.fx * 2 + p.off);
+    const y = 0.5 * Math.sin(motionPhase * p.fy * 2 + p.off * 1.7);
+    const z = 0.5 * Math.cos(motionPhase * p.fz * 2 + p.off);
+    blobData.set([x, y, z, p.r], i * 8);
+    blobData.set([-x, -y, -z, p.r * 0.85], i * 8 + 4);
+  });
+}
+
+// camera: drag to orbit, scroll or pinch to zoom, double click to reset
+const HOME = { yaw: 0, pitch: 0.22, distance: 4 };
+const view = { ...HOME };
+let zoomTarget = HOME.distance;
+const pointers = new Map();
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const zoomBy = (factor) => {
+  zoomTarget = clamp(zoomTarget * factor, 2.4, 8);
+};
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  // trackpad pinch arrives as ctrl + wheel with small values
+  zoomBy(Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0012)));
+}, { passive: false });
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const last = pointers.get(e.pointerId);
+  if (!last) return;
+  const next = { x: e.clientX, y: e.clientY };
+  if (pointers.size === 1) {
+    view.yaw -= (next.x - last.x) * 0.006;
+    view.pitch = clamp(view.pitch + (next.y - last.y) * 0.006, -0.1, 1.2);
+  } else {
+    const other = [...pointers].find(([id]) => id !== e.pointerId)[1];
+    const before = Math.hypot(last.x - other.x, last.y - other.y);
+    const after = Math.hypot(next.x - other.x, next.y - other.y);
+    if (after > 0) zoomBy(before / after);
+  }
+  pointers.set(e.pointerId, next);
+});
+
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  canvas.addEventListener(type, (e) => pointers.delete(e.pointerId));
+}
+
+canvas.addEventListener('dblclick', () => {
+  Object.assign(view, { yaw: HOME.yaw, pitch: HOME.pitch });
+  zoomTarget = HOME.distance;
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === '+' || e.key === '=') zoomBy(0.88);
+  if (e.key === '-') zoomBy(1.14);
+});
 
 const hud = document.getElementById('hud');
 const viscosityInput = document.getElementById('viscosity');
+const speedInput = document.getElementById('speed');
 const reactivityInput = document.getElementById('reactivity');
 const playBtn = document.getElementById('btn-play');
 const recordStatus = document.getElementById('record-status');
@@ -277,24 +340,15 @@ recordBtn.onclick = async () => {
 
 // main render loop
 const startTime = performance.now();
+let lastTime = startTime;
 function animate(now) {
   const elapsed = (now - startTime) * 0.001;
+  const delta = clamp((now - lastTime) * 0.001, 0, 0.05);
+  lastTime = now;
   const levels = audio.update(parseFloat(reactivityInput.value));
-  const speedBoost = 1.0 + levels.bass * 2.5;
 
-  // move blobs and bounce off edges
-  for (let i = 0; i < blobs.length; i++) {
-    const b = blobs[i];
-    b.x += b.vx * speedBoost;
-    b.y += b.vy * speedBoost;
-
-    if (Math.abs(b.x) > 0.85) b.vx *= -1;
-    if (Math.abs(b.y) > 0.85) b.vy *= -1;
-
-    blobData[i * 3] = b.x;
-    blobData[i * 3 + 1] = b.y;
-    blobData[i * 3 + 2] = b.r;
-  }
+  moveBlobs(delta * parseFloat(speedInput.value) * (1 + levels.bass * 1.5));
+  view.distance += (zoomTarget - view.distance) * 0.12;
 
   renderer.render({
     time: elapsed,
@@ -304,6 +358,7 @@ function animate(now) {
     shockwave: levels.shockwave,
     viscosity: parseFloat(viscosityInput.value),
     blobData,
+    camera: [view.yaw + Math.sin(elapsed * 0.15) * 0.2, view.pitch, view.distance],
     palette,
     tint: colorName === 'clear' ? 0 : 1,
     ascii: asciiOn,

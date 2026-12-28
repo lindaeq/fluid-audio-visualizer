@@ -28,10 +28,13 @@ export class WebGLRenderer {
       shockwave: this.gl.getUniformLocation(this.program, 'u_shockwave'),
       viscosity: this.gl.getUniformLocation(this.program, 'u_viscosity'),
       blobs: this.gl.getUniformLocation(this.program, 'u_blobs'),
+      camera: this.gl.getUniformLocation(this.program, 'u_camera'),
       palette: this.gl.getUniformLocation(this.program, 'u_palette'),
       tint: this.gl.getUniformLocation(this.program, 'u_tint'),
       ascii: this.gl.getUniformLocation(this.program, 'u_ascii'),
+      is2d: this.gl.getUniformLocation(this.program, 'u_is2d'),
       cell: this.gl.getUniformLocation(this.program, 'u_cell'),
+      glyphs: this.gl.getUniformLocation(this.program, 'u_glyphs'),
       glyphCount: this.gl.getUniformLocation(this.program, 'u_glyphCount'),
     };
 
@@ -57,11 +60,13 @@ export class WebGLRenderer {
     [...glyphs].forEach((c, i) => ctx.fillText(c, i * w + w / 2, h / 2, w));
 
     const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(this.uniforms.glyphs, 0);
     gl.uniform1f(this.uniforms.glyphCount, glyphs.length);
   }
 
@@ -94,7 +99,7 @@ export class WebGLRenderer {
 
   // match canvas size to display
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5); // 3d is heavier to draw
     const width = Math.floor(this.canvas.clientWidth * dpr);
     const height = Math.floor(this.canvas.clientHeight * dpr);
     if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -115,12 +120,14 @@ export class WebGLRenderer {
     gl.uniform1f(this.uniforms.treble, state.treble);
     gl.uniform1f(this.uniforms.shockwave, state.shockwave);
     gl.uniform1f(this.uniforms.viscosity, state.viscosity);
-    gl.uniform3fv(this.uniforms.blobs, state.blobData);
+    gl.uniform4fv(this.uniforms.blobs, state.blobData);
+    gl.uniform3fv(this.uniforms.camera, state.camera);
 
     const dpr = this.canvas.width / this.canvas.clientWidth || 1;
     gl.uniform3fv(this.uniforms.palette, state.palette);
     gl.uniform1f(this.uniforms.tint, state.tint);
     gl.uniform1f(this.uniforms.ascii, state.ascii ? 1 : 0);
+    gl.uniform1f(this.uniforms.is2d, state.is2d ? 1 : 0);
     gl.uniform2f(this.uniforms.cell, 9 * dpr, 14 * dpr);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);

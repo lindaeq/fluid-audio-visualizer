@@ -18,6 +18,9 @@ export class AudioEngine {
     this.energyHistory = new Float32Array(43);
     this.historyIndex = 0;
     this.shockwave = 0;
+
+    // 8 smoothed spectrum bars
+    this.bars = new Float32Array(8);
   }
 
   // lazy-create audio context
@@ -105,7 +108,10 @@ export class AudioEngine {
 
   // pull latest bass, mid, treble + shockwave
   update(sensitivity = 1.2) {
-    if (!this.analyser) return { bass: 0, mid: 0, treble: 0, shockwave: 0 };
+    if (!this.analyser) {
+      for (let i = 0; i < this.bars.length; i++) this.bars[i] *= 0.9;
+      return { bass: 0, mid: 0, treble: 0, shockwave: 0, bars: this.bars };
+    }
 
     this.analyser.getByteFrequencyData(this.dataArray);
 
@@ -115,6 +121,23 @@ export class AudioEngine {
       for (let i = start; i < end; i++) sum += this.dataArray[i];
       return (sum / (end - start) / 255) * sensitivity;
     };
+
+    // log-ish bin ranges for 8 corner bars
+    const ranges = [
+      [0, 2],
+      [2, 4],
+      [4, 8],
+      [8, 16],
+      [16, 32],
+      [32, 64],
+      [64, 128],
+      [128, 220],
+    ];
+    for (let i = 0; i < ranges.length; i++) {
+      const [start, end] = ranges[i];
+      const level = Math.min(avg(start, end) * 1.15, 1.0);
+      this.bars[i] += (level - this.bars[i]) * 0.35;
+    }
 
     const rawBass = Math.min(avg(0, 10), 1.0);
     const rawMid = Math.min(avg(10, 80), 1.0);
@@ -146,6 +169,7 @@ export class AudioEngine {
       mid: this.mid,
       treble: this.treble,
       shockwave: this.shockwave,
+      bars: this.bars,
     };
   }
 }
