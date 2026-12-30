@@ -32,6 +32,7 @@ export class WebGLRenderer {
       palette: this.gl.getUniformLocation(this.program, 'u_palette'),
       tint: this.gl.getUniformLocation(this.program, 'u_tint'),
       ascii: this.gl.getUniformLocation(this.program, 'u_ascii'),
+      lava: this.gl.getUniformLocation(this.program, 'u_lava'),
       is2d: this.gl.getUniformLocation(this.program, 'u_is2d'),
       cell: this.gl.getUniformLocation(this.program, 'u_cell'),
       glyphs: this.gl.getUniformLocation(this.program, 'u_glyphs'),
@@ -127,6 +128,7 @@ export class WebGLRenderer {
     gl.uniform3fv(this.uniforms.palette, state.palette);
     gl.uniform1f(this.uniforms.tint, state.tint);
     gl.uniform1f(this.uniforms.ascii, state.ascii ? 1 : 0);
+    gl.uniform1f(this.uniforms.lava, state.lava ? 1 : 0);
     gl.uniform1f(this.uniforms.is2d, state.is2d ? 1 : 0);
     gl.uniform2f(this.uniforms.cell, 9 * dpr, 14 * dpr);
 

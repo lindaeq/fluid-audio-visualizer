@@ -22,6 +22,19 @@ const PAIRS = [
 const blobData = new Float32Array(8 * 4);
 let motionPhase = 0;
 
+// lava lamp wax blobs: buoyant vertical convection inside the glass bottle (y in -0.58..+0.58)
+const LAVA_BLOBS = [
+  { r: 0.118, fy: 0.21, fx: 0.17, fz: 0.19, off: 0.3, yMid: -0.06, yAmp: 0.50 },
+  { r: 0.102, fy: 0.27, fx: 0.23, fz: 0.15, off: 2.0, yMid: 0.04, yAmp: 0.52 },
+  { r: 0.090, fy: 0.32, fx: 0.19, fz: 0.27, off: 3.5, yMid: -0.02, yAmp: 0.48 },
+  { r: 0.078, fy: 0.38, fx: 0.29, fz: 0.21, off: 4.9, yMid: 0.10, yAmp: 0.46 },
+  { r: 0.072, fy: 0.29, fx: 0.33, fz: 0.25, off: 2.7, yMid: -0.18, yAmp: 0.40 },
+  { r: 0.064, fy: 0.44, fx: 0.25, fz: 0.31, off: 5.6, yMid: 0.14, yAmp: 0.44 },
+  { r: 0.056, fy: 0.49, fx: 0.37, fz: 0.29, off: 1.2, yMid: -0.04, yAmp: 0.50 },
+  { r: 0.096, fy: 0.19, fx: 0.14, fz: 0.16, off: 4.2, yMid: -0.32, yAmp: 0.24 },
+];
+const lavaBlobData = new Float32Array(8 * 4);
+
 function moveBlobs(step) {
   motionPhase += step;
   PAIRS.forEach((p, i) => {
@@ -30,6 +43,19 @@ function moveBlobs(step) {
     const z = 0.5 * Math.cos(motionPhase * p.fz * 2 + p.off);
     blobData.set([x, y, z, p.r], i * 8);
     blobData.set([-x, -y, -z, p.r * 0.85], i * 8 + 4);
+  });
+
+  LAVA_BLOBS.forEach((b, i) => {
+    const a = motionPhase * b.fy * 1.45 + b.off;
+    // gentle dwell near bottom heater and top cap before detaching
+    const wave = Math.sin(a) + 0.16 * Math.sin(3 * a);
+    const y = b.yMid + (wave / 1.16) * b.yAmp;
+    // narrow horizontal swirl as blobs rise toward the tapered neck
+    const heightT = clamp((y + 0.58) / 1.18, 0, 1);
+    const maxSpread = 0.17 * (1 - heightT * 0.62);
+    const x = maxSpread * Math.sin(motionPhase * b.fx * 1.8 + b.off * 1.3);
+    const z = maxSpread * Math.cos(motionPhase * b.fz * 1.8 + b.off * 0.9);
+    lavaBlobData.set([x, y, z, b.r], i * 4);
   });
 }
 
@@ -112,6 +138,7 @@ const toRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 
 let colorName = 'clear';
 let palette = new Float32Array(PALETTES.clear.flatMap(toRgb));
 let asciiOn = false;
+let lavaOn = false;
 
 // click a dot to tint; click it again to go back to clear glass
 const swatches = [...document.querySelectorAll('.swatch')];
@@ -131,6 +158,17 @@ asciiBtn.onclick = () => {
   asciiOn = !asciiOn;
   asciiBtn.setAttribute('aria-pressed', String(asciiOn));
 };
+
+// switch between basic blobs and the 3d lava lamp
+const viewBtns = [...document.querySelectorAll('.view-btn[data-view]')];
+for (const btn of viewBtns) {
+  btn.onclick = () => {
+    lavaOn = btn.dataset.view === 'lava';
+    for (const b of viewBtns) {
+      b.setAttribute('aria-pressed', String(b === btn));
+    }
+  };
+}
 
 // recent track list (max 3)
 let recentFiles = [];
@@ -365,11 +403,12 @@ function animate(now) {
     treble: levels.treble,
     shockwave: levels.shockwave,
     viscosity: parseFloat(viscosityInput.value),
-    blobData,
+    blobData: lavaOn ? lavaBlobData : blobData,
     camera: [view.yaw + Math.sin(elapsed * 0.15) * 0.2, view.pitch, view.distance],
     palette,
     tint: colorName === 'clear' ? 0 : 1,
     ascii: asciiOn,
+    lava: lavaOn,
   });
 
   requestAnimationFrame(animate);

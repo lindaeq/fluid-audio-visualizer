@@ -391,7 +391,8 @@ input[type='range']::-moz-range-thumb:hover {
 }
 
 .ascii-btn:hover,
-.dim-btn:hover {
+.dim-btn:hover,
+.view-btn:not(:disabled):hover {
   color: rgba(245, 245, 245, 0.85);
 }
 
