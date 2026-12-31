@@ -106,6 +106,8 @@ canvas.addEventListener('dblclick', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable]')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '+' || e.key === '=') zoomBy(0.88);
   if (e.key === '-') zoomBy(1.14);
 });
@@ -124,6 +126,11 @@ const uploadInput = document.getElementById('audio-upload');
 const recentContainer = document.getElementById('recent-container');
 const recentToggle = document.getElementById('btn-recent-toggle');
 const recentList = document.getElementById('recent-list');
+const seekPanel = document.getElementById('seek-panel');
+const seekInput = document.getElementById('audio-seek');
+const elapsedTime = document.getElementById('elapsed-time');
+const durationTime = document.getElementById('duration-time');
+const audioError = document.getElementById('audio-error');
 
 // colour dots: shadow, main, highlight, complement
 const PALETTES = {
@@ -139,12 +146,14 @@ let colorName = 'clear';
 let palette = new Float32Array(PALETTES.clear.flatMap(toRgb));
 let asciiOn = false;
 let lavaOn = false;
+let is2d = false;
 
-// click a dot to tint; click it again to go back to clear glass
+// click a dot to select it; clicking a colour dot again returns to clear glass
 const swatches = [...document.querySelectorAll('.swatch')];
 for (const swatch of swatches) {
   swatch.onclick = () => {
-    colorName = colorName === swatch.dataset.color ? 'clear' : swatch.dataset.color;
+    const picked = swatch.dataset.color;
+    colorName = picked === 'clear' || colorName === picked ? 'clear' : picked;
     palette = new Float32Array(PALETTES[colorName].flatMap(toRgb));
     for (const s of swatches) {
       s.setAttribute('aria-pressed', String(s.dataset.color === colorName));
@@ -161,18 +170,42 @@ asciiBtn.onclick = () => {
 
 // switch between basic blobs and the 3d lava lamp
 const viewBtns = [...document.querySelectorAll('.view-btn[data-view]')];
+const dimBtns = [...document.querySelectorAll('.dim-btn[data-dim]')];
+function updateModeButtons() {
+  for (const btn of dimBtns) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.dim === (is2d ? '2d' : '3d')));
+  }
+  for (const btn of viewBtns) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.view === (lavaOn ? 'lava' : 'basic')));
+    btn.disabled = is2d && btn.dataset.view === 'lava';
+  }
+}
+for (const btn of dimBtns) {
+  btn.onclick = () => {
+    is2d = btn.dataset.dim === '2d';
+    if (is2d) lavaOn = false;
+    updateModeButtons();
+  };
+}
 for (const btn of viewBtns) {
   btn.onclick = () => {
     lavaOn = btn.dataset.view === 'lava';
-    for (const b of viewBtns) {
-      b.setAttribute('aria-pressed', String(b === btn));
-    }
+    updateModeButtons();
   };
+}
+
+for (const input of [viscosityInput, speedInput, reactivityInput]) {
+  const updateTrack = () => {
+    const progress = (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min));
+    input.style.setProperty('--progress', `${progress * 100}%`);
+  };
+  input.addEventListener('input', updateTrack);
+  updateTrack();
 }
 
 // recent track list (max 3)
 let recentFiles = [];
-let activeFileName = null;
+let activeTrackUrl = null;
 let playingBlobUrl = null;
 
 function revokeIfUnused(item) {
@@ -183,6 +216,60 @@ function revokeIfUnused(item) {
 
 // one button that swaps between play and pause
 let playing = false;
+function formatTime(seconds) {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`;
+}
+
+audio.onTimelineChange = ({ available, time, duration }) => {
+  seekPanel.hidden = !available || duration <= 0;
+  const progress = duration > 0 ? Math.min(1, time / duration) : 0;
+  seekInput.value = String(Math.round(progress * 1000));
+  seekInput.style.setProperty('--progress', `${progress * 100}%`);
+  seekInput.setAttribute('aria-valuetext', `${formatTime(time)} of ${formatTime(duration)}`);
+  elapsedTime.textContent = formatTime(time);
+  durationTime.textContent = formatTime(duration);
+};
+seekInput.addEventListener('input', () => {
+  const duration = audio.audioEl?.duration;
+  if (Number.isFinite(duration)) audio.seek((Number(seekInput.value) / 1000) * duration);
+});
+
+function showAudioError(message) {
+  audioError.textContent = message;
+  audioError.hidden = !message;
+}
+
+async function playTrack(item) {
+  showAudioError('');
+  try {
+    if (audio.mode === 'file' && activeTrackUrl === item.url) {
+      if (!audio.isPlaying) await audio.resume();
+      return;
+    }
+    const previousUrl = playingBlobUrl;
+    const started = await audio.playUrl(item.url);
+    if (!started) return;
+    playingBlobUrl = item.isLocal ? item.url : null;
+    activeTrackUrl = item.url;
+    if (previousUrl && previousUrl !== playingBlobUrl && !recentFiles.some((track) => track.url === previousUrl)) {
+      URL.revokeObjectURL(previousUrl);
+    }
+    renderRecentFiles();
+  } catch (err) {
+    console.error(err);
+    showAudioError('Could not play this audio.');
+    renderRecentFiles();
+  }
+}
+
+function setMicActive(active) {
+  micBtn.classList.toggle('active', active);
+  micBtn.setAttribute('aria-pressed', String(active));
+}
 function setTransportState(isPlaying) {
   playing = isPlaying;
   playBtn.classList.toggle('playing', isPlaying);
@@ -200,26 +287,20 @@ function renderRecentFiles() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'recent-item';
-    if (item.name === activeFileName && audio.mode === 'file') {
+    if (item.url === activeTrackUrl && audio.mode === 'file') {
       btn.classList.add('active');
     }
     btn.textContent = item.name;
-    btn.onclick = async () => {
-      try {
-        await audio.playUrl(item.url);
-        playingBlobUrl = item.isLocal ? item.url : null;
-        activeFileName = item.name;
-        micBtn.classList.remove('active');
-        setTransportState(true);
-        renderRecentFiles();
-      } catch (err) {
-        console.error(err);
-      }
-    };
+    btn.onclick = () => playTrack(item);
     li.appendChild(btn);
     recentList.appendChild(li);
   }
 }
+
+audio.onStateChange = () => {
+  setTransportState(audio.isPlaying);
+  setMicActive(audio.mode === 'mic');
+};
 
 // pull saved tracks from firestore on load
 async function loadSavedTracks() {
@@ -241,7 +322,11 @@ loadSavedTracks();
 
 // h key hides/shows ui
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() === 'h') hud.classList.toggle('hidden');
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable]'))) return;
+  if (e.key.toLowerCase() === 'h') {
+    const hidden = hud.classList.toggle('hidden');
+    hud.inert = hidden;
+  }
 });
 
 // expand/collapse recent list
@@ -254,41 +339,33 @@ recentToggle.onclick = () => {
 playBtn.onclick = async () => {
   if (playing) {
     audio.pause();
-    setTransportState(false);
     return;
   }
   try {
     if (audio.mode) {
       await audio.resume();
     } else if (recentFiles.length > 0) {
-      const latest = recentFiles[0];
-      await audio.playUrl(latest.url);
-      playingBlobUrl = latest.isLocal ? latest.url : null;
-      activeFileName = latest.name;
-      renderRecentFiles();
+      await playTrack(recentFiles[0]);
     } else {
-      await audio.playUrl('/demo-track.mp3');
-      playingBlobUrl = null;
+      uploadInput.click();
+      return;
     }
-    setTransportState(true);
   } catch (err) {
     console.error(err);
+    showAudioError('Could not resume audio.');
   }
 };
 
 micBtn.onclick = async () => {
   if (audio.mode === 'mic') {
     audio.disconnectSource();
-    micBtn.classList.remove('active');
-    setTransportState(false);
     return;
   }
   try {
     await audio.useMicrophone();
+    if (audio.mode !== 'mic') return;
     playingBlobUrl = null;
-    activeFileName = null;
-    micBtn.classList.add('active');
-    setTransportState(true);
+    activeTrackUrl = null;
     renderRecentFiles();
   } catch (err) {
     console.error(err);
@@ -306,39 +383,19 @@ uploadInput.onchange = async (e) => {
     const [removed] = recentFiles.splice(existingIndex, 1);
     revokeIfUnused(removed);
   }
-  recentFiles.unshift({ name: file.name, url: localUrl, isLocal: true });
+  const item = { name: file.name, url: localUrl, isLocal: true };
+  recentFiles.unshift(item);
   while (recentFiles.length > MAX_RECENT_TRACKS) {
     revokeIfUnused(recentFiles.pop());
   }
 
-  activeFileName = file.name;
-  playingBlobUrl = localUrl;
   uploadInput.value = '';
-
-  try {
-    await audio.playUrl(localUrl);
-    micBtn.classList.remove('active');
-    setTransportState(true);
-  } catch (err) {
-    console.error(err);
-  }
   renderRecentFiles();
+  await playTrack(item);
 
-  // upload + refresh list from firestore when firebase is configured
+  // Keep local URLs for this session; saved URLs are loaded on the next visit.
   if (isFirebaseEnabled) {
     saveUserTrack(file)
-      .then(async (saved) => {
-        if (!saved) return;
-        const fresh = await getUserTracks();
-        if (fresh.length === 0) return;
-        for (const item of recentFiles) revokeIfUnused(item);
-        recentFiles = fresh.slice(0, MAX_RECENT_TRACKS).map((track) => ({
-          name: track.name,
-          url: track.url,
-          isLocal: false,
-        }));
-        renderRecentFiles();
-      })
       .catch((err) => {
         console.warn('cloud upload skipped:', err);
       });
@@ -409,6 +466,7 @@ function animate(now) {
     tint: colorName === 'clear' ? 0 : 1,
     ascii: asciiOn,
     lava: lavaOn,
+    is2d,
   });
 
   requestAnimationFrame(animate);

@@ -9,6 +9,12 @@ export class AudioEngine {
     this.audioEl = null;
     this.stream = null;
     this.mode = null;
+    this.onStateChange = null;
+    this.onTimelineChange = null;
+    this.loadController = null;
+    this.mediaUrl = null;
+    this.sourceVersion = 0;
+    this.micPaused = false;
 
     // smoothed frequency levels
     this.bass = 0;
@@ -28,7 +34,7 @@ export class AudioEngine {
   }
 
   // lazy-create audio context
-  initContext() {
+  async initContext() {
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.analyser = this.ctx.createAnalyser();
@@ -40,38 +46,114 @@ export class AudioEngine {
       this.waveformArray = new Uint8Array(this.analyser.fftSize);
       // second output that the recorder listens to
       this.recordingDest = this.ctx.createMediaStreamDestination();
+      this.ctx.addEventListener('statechange', () => this.notifyState());
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+  }
+
+  get isPlaying() {
+    if (this.mode === 'file') return !!this.audioEl && !this.audioEl.paused && !this.audioEl.ended && !this.audioEl.error && this.ctx?.state === 'running';
+    return this.mode === 'mic' && !this.micPaused && this.ctx?.state === 'running';
+  }
+
+  notifyState() {
+    this.onStateChange?.();
+    this.notifyTimeline();
+  }
+
+  notifyTimeline() {
+    this.onTimelineChange?.({
+      available: this.mode === 'file',
+      time: this.audioEl?.currentTime || 0,
+      duration: Number.isFinite(this.audioEl?.duration) ? this.audioEl.duration : 0,
+    });
+  }
+
+  seek(seconds) {
+    const el = this.audioEl;
+    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+    el.currentTime = Math.max(0, Math.min(seconds, el.duration));
+    this.notifyTimeline();
   }
 
   // play audio file or url on loop
   async playUrl(url) {
-    this.initContext();
+    const ready = this.initContext();
     this.disconnectSource();
+    const version = this.sourceVersion;
+    const controller = new AbortController();
+    this.loadController = controller;
 
-    this.audioEl = new Audio(url);
-    this.audioEl.crossOrigin = 'anonymous';
-    this.audioEl.loop = true;
+    // Download saved tracks first so playback and seeking use a local media URL.
+    // Keep the original local upload URL when one is already available.
+    let playableUrl = url;
+    try {
+      if (/^https?:\/\//i.test(url)) {
+        const [response] = await Promise.all([fetch(url, { signal: controller.signal }), ready]);
+        if (!response.ok) throw new Error(`Audio download failed (${response.status})`);
+        const blob = await response.blob();
+        if (version !== this.sourceVersion) return false;
+        playableUrl = URL.createObjectURL(blob);
+        this.mediaUrl = playableUrl;
+      } else {
+        await ready;
+        if (version !== this.sourceVersion) return false;
+      }
+    } catch (err) {
+      if (version !== this.sourceVersion) return false;
+      this.disconnectSource();
+      throw err;
+    }
 
-    // route file directly to speakers to avoid mic feedback later
-    this.source = this.ctx.createMediaElementSource(this.audioEl);
+    const element = new Audio();
+    element.crossOrigin = 'anonymous';
+    element.loop = true;
+    this.audioEl = element;
+
+    this.source = this.ctx.createMediaElementSource(element);
     this.source.connect(this.analyser);
     this.source.connect(this.ctx.destination);
     this.source.connect(this.recordingDest);
     this.mode = 'file';
-    await this.audioEl.play();
+    for (const event of ['play', 'playing', 'pause', 'ended', 'error']) {
+      element.addEventListener(event, () => {
+        if (this.audioEl === element) this.notifyState();
+      });
+    }
+    for (const event of ['loadedmetadata', 'durationchange', 'timeupdate', 'seeked']) {
+      element.addEventListener(event, () => {
+        if (this.audioEl === element) this.notifyTimeline();
+      });
+    }
+    element.src = playableUrl;
+    try {
+      await Promise.all([ready, element.play()]);
+      if (version === this.sourceVersion) this.notifyState();
+      return version === this.sourceVersion;
+    } catch (err) {
+      if (version !== this.sourceVersion) return false;
+      if (version === this.sourceVersion) this.disconnectSource();
+      throw err;
+    }
   }
 
   // hook up mic without speaker output
   async useMicrophone() {
-    this.initContext();
+    const ready = this.initContext();
     this.disconnectSource();
-
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const version = this.sourceVersion;
+    const [, stream] = await Promise.all([ready, navigator.mediaDevices.getUserMedia({ audio: true })]);
+    if (version !== this.sourceVersion) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    this.stream = stream;
     this.source = this.ctx.createMediaStreamSource(this.stream);
     this.source.connect(this.analyser);
     this.source.connect(this.recordingDest);
     this.mode = 'mic';
+    this.micPaused = false;
+    this.notifyState();
   }
 
   // audio stream for recordings; stays the same when the track or mic changes
@@ -85,19 +167,28 @@ export class AudioEngine {
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     if (this.mode === 'file' && this.audioEl) {
       await this.audioEl.play();
+    } else if (this.mode === 'mic' && this.stream) {
+      this.stream.getAudioTracks().forEach((track) => { track.enabled = true; });
+      this.micPaused = false;
     }
+    this.notifyState();
   }
 
   pause() {
     if (this.mode === 'file' && this.audioEl) {
       this.audioEl.pause();
     } else if (this.mode === 'mic' && this.ctx && this.ctx.state === 'running') {
-      this.ctx.suspend();
+      this.stream?.getAudioTracks().forEach((track) => { track.enabled = false; });
+      this.micPaused = true;
     }
+    this.notifyState();
   }
 
   // stop and clean up current input
   disconnectSource() {
+    this.sourceVersion++;
+    this.loadController?.abort();
+    this.loadController = null;
     if (this.audioEl) {
       this.audioEl.pause();
       this.audioEl = null;
@@ -110,7 +201,13 @@ export class AudioEngine {
       this.source.disconnect();
       this.source = null;
     }
+    if (this.mediaUrl) {
+      URL.revokeObjectURL(this.mediaUrl);
+      this.mediaUrl = null;
+    }
     this.mode = null;
+    this.micPaused = false;
+    this.notifyState();
   }
 
   // pull latest bass, mid, treble + shockwave
