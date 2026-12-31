@@ -16,6 +16,7 @@ uniform vec3 u_camera;     // yaw, pitch, distance
 // colour theme: shadow, main, highlight, complement
 uniform vec3 u_palette[4];
 uniform float u_tint;      // 0 = clear glass, 1 = a colour dot is selected
+uniform float u_thermal;   // 1 = thickness-based thermal heatmap camera mode
 uniform float u_ascii;
 uniform float u_lava;      // 0 = basic blobs, 1 = 3d lava lamp
 uniform float u_is2d;      // 0 = 3d, 1 = 2d
@@ -41,6 +42,22 @@ float smin(float a, float b, float k) {
 
 float smax(float a, float b, float k) {
   return -smin(-a, -b, k);
+}
+
+// ironbow-style thermal camera ramp: 0 = cool/thin edge, 1 = hot/thick core
+vec3 thermalRamp(float t) {
+  t = clamp(t, 0.0, 1.0);
+  vec3 c0 = vec3(0.08, 0.02, 0.28); // deep indigo
+  vec3 c1 = vec3(0.46, 0.05, 0.62); // violet
+  vec3 c2 = vec3(0.88, 0.14, 0.36); // crimson-magenta
+  vec3 c3 = vec3(1.00, 0.46, 0.04); // orange
+  vec3 c4 = vec3(1.00, 0.88, 0.18); // yellow
+  vec3 c5 = vec3(1.00, 0.99, 0.88); // white-hot
+  if (t < 0.20) return mix(c0, c1, t / 0.20);
+  if (t < 0.42) return mix(c1, c2, (t - 0.20) / 0.22);
+  if (t < 0.64) return mix(c2, c3, (t - 0.42) / 0.22);
+  if (t < 0.84) return mix(c3, c4, (t - 0.64) / 0.20);
+  return mix(c4, c5, (t - 0.84) / 0.16);
 }
 
 float map(vec3 p) {
@@ -144,8 +161,8 @@ vec3 glass(vec3 ro, vec3 rd) {
   float nearest;
   float t = trace(ro, rd, nearest);
   vec3 behind = backdrop(ro, rd);
-  vec3 glowCol = mix(vec3(0.6), u_palette[1], u_tint);
-  behind += glowCol * exp(-max(nearest, 0.0) * 12.0) * u_bass * 0.09;
+  vec3 glowCol = mix(mix(vec3(0.6), u_palette[1], u_tint), vec3(0.32, 0.08, 0.58), u_thermal);
+  behind += glowCol * exp(-max(nearest, 0.0) * (u_thermal > 0.5 ? 7.5 : 12.0)) * (u_thermal > 0.5 ? (0.14 + u_bass * 0.14) : u_bass * 0.09);
   if (t < 0.0) return behind;
 
   vec3 p = ro + rd * t;
@@ -162,6 +179,19 @@ vec3 glass(vec3 ro, vec3 rd) {
   vec3 exit = p + inside * depth;
   vec3 m = -normalAt(exit);
 
+  float ndotv = max(1.0 - max(dot(n, -rd), 0.0), 0.0001);
+  float fresnel = 0.03 + 0.97 * pow(ndotv, 4.0);
+  vec3 l = normalize(vec3(-0.5 + 0.3 * sin(u_time * 0.7), 0.8, 0.6));
+
+  if (u_thermal > 0.5) {
+    float heat = clamp(pow(depth / 1.15, 0.78) + u_bass * 0.10 + u_shockwave * 0.08, 0.0, 1.0);
+    vec3 col = thermalRamp(heat);
+    // subtle 3d sheen so thick blobs still read as dimensional volumes
+    col = mix(col, studio(reflect(rd, n)) * 0.6 + thermalRamp(heat * 0.5), fresnel * 0.24);
+    col += pow(max(dot(reflect(rd, n), l), 0.0001), 70.0) * 0.32;
+    return col;
+  }
+
   vec3 through;
   for (int c = 0; c < 3; c++) {
     // each colour bends slightly differently
@@ -172,12 +202,9 @@ vec3 glass(vec3 ro, vec3 rd) {
   vec3 absorb = mix(vec3(0.12), (1.0 - u_palette[1]) * 0.75, u_tint);
   through *= exp(-absorb * depth);
 
-  float ndotv = max(1.0 - max(dot(n, -rd), 0.0), 0.0001);
-  float fresnel = 0.03 + 0.97 * pow(ndotv, 4.0);
   through = through / (1.0 + through * 0.7) * 1.25; // soften blown-out patches
   vec3 col = mix(through, studio(reflect(rd, n)), fresnel);
 
-  vec3 l = normalize(vec3(-0.5 + 0.3 * sin(u_time * 0.7), 0.8, 0.6));
   col += pow(max(dot(reflect(rd, n), l), 0.0001), 90.0) * 0.8;
   col += mix(vec3(0.7, 0.75, 0.8), u_palette[2], u_tint) * pow(ndotv, 2.5) * 0.22;
   return col;
@@ -212,6 +239,7 @@ vec3 ascii(vec3 ro, vec3 rd, vec2 cell, vec2 local) {
 
   float density = spray * 0.3;
   float flow = 0.0;
+  float heat = 0.0;
   if (t >= 0.0) {
     vec3 p = ro + rd * t;
     vec3 n = normalAt(p);
@@ -220,6 +248,17 @@ vec3 ascii(vec3 ro, vec3 rd, vec2 cell, vec2 local) {
     flow = sin(p.x * 7.0 + sin(p.y * 5.0 + u_time * 1.3) * 2.0 - u_time * 2.0)
          * sin(p.y * 8.0 + sin(p.z * 6.0 - u_time) * 2.0 + u_time * 1.6);
     density = 0.15 + light * 0.55 + rim * 0.35 + flow * 0.25;
+
+    if (u_thermal > 0.5) {
+      float depth = 0.015;
+      for (int i = 0; i < 28; i++) {
+        float d = -map(p + rd * depth);
+        if (d < 0.004) break;
+        depth += max(d, 0.018);
+      }
+      heat = clamp(pow(depth / 1.15, 0.78) + u_bass * 0.10 + u_shockwave * 0.08, 0.0, 1.0);
+      density = mix(density, 0.14 + heat * 0.86, 0.78);
+    }
   }
 
   float tick = floor(u_time * (6.0 + seed * 10.0));
@@ -229,10 +268,15 @@ vec3 ascii(vec3 ro, vec3 rd, vec2 cell, vec2 local) {
   float index = floor(density * (u_glyphCount - 1.0) + 0.5);
   float ink = texture(u_glyphs, vec2((index + local.x) / u_glyphCount, 1.0 - local.y)).r;
 
-  vec3 col = mix(u_palette[0], u_palette[1], smoothstep(0.1, 0.6, density));
-  col = mix(col, u_palette[2], smoothstep(0.65, 1.0, density));
-  col = mix(col, u_palette[3], smoothstep(0.35, 0.95, flow) * 0.85);
-  if (t < 0.0) col *= 0.75;
+  vec3 col;
+  if (u_thermal > 0.5) {
+    col = t >= 0.0 ? thermalRamp(heat) : thermalRamp(0.10 + spray * 0.16);
+  } else {
+    col = mix(u_palette[0], u_palette[1], smoothstep(0.1, 0.6, density));
+    col = mix(col, u_palette[2], smoothstep(0.65, 1.0, density));
+    col = mix(col, u_palette[3], smoothstep(0.35, 0.95, flow) * 0.85);
+    if (t < 0.0) col *= 0.75;
+  }
 
   return mix(BG, col, ink);
 }
@@ -272,6 +316,11 @@ vec3 glass2d(vec2 p) {
   vec3 liquid = mix(tintCol * (0.28 + 0.45 * max(dot(n, l), 0.0)), env, fresnel)
               + spec * 0.85
               + rimCol * pow(ndotv, 2.2) * 0.25;
+  if (u_thermal > 0.5) {
+    float heat = clamp(pow(max(-d, 0.0) / 0.30, 0.78) + u_bass * 0.10 + u_shockwave * 0.08, 0.0, 1.0);
+    liquid = thermalRamp(heat) + spec * 0.28;
+    tintCol = vec3(0.32, 0.08, 0.58);
+  }
 
   float mask = 1.0 - smoothstep(-0.008, 0.008, d);
   float glow = exp(-max(d, 0.0) * 6.0) * (0.08 + u_bass * 0.16);
@@ -307,10 +356,16 @@ vec3 ascii2d(vec2 p, vec2 cell, vec2 local) {
   float index = floor(density * (u_glyphCount - 1.0) + 0.5);
   float ink = texture(u_glyphs, vec2((index + local.x) / u_glyphCount, 1.0 - local.y)).r;
 
-  vec3 col = mix(u_palette[0], u_palette[1], smoothstep(0.1, 0.6, density));
-  col = mix(col, u_palette[2], smoothstep(0.65, 1.0, density));
-  col = mix(col, u_palette[3], smoothstep(0.35, 0.95, flow) * 0.85);
-  if (d > 0.0) col *= 0.75;
+  vec3 col;
+  if (u_thermal > 0.5) {
+    float heat = d <= 0.0 ? clamp(pow(-d / 0.30, 0.78) + u_bass * 0.10 + u_shockwave * 0.08, 0.0, 1.0) : 0.10 + spray * 0.16;
+    col = thermalRamp(heat);
+  } else {
+    col = mix(u_palette[0], u_palette[1], smoothstep(0.1, 0.6, density));
+    col = mix(col, u_palette[2], smoothstep(0.65, 1.0, density));
+    col = mix(col, u_palette[3], smoothstep(0.35, 0.95, flow) * 0.85);
+    if (d > 0.0) col *= 0.75;
+  }
 
   return mix(BG, col, ink);
 }
@@ -471,6 +526,19 @@ vec3 shadeLampMetal(vec3 p, vec3 n, vec3 rd, float matId) {
   return col;
 }
 
+// measure chord thickness through the molten wax along a ray inside the bottle
+float waxThickness(vec3 pw, vec3 dir) {
+  float d = 0.012;
+  for (int i = 0; i < 36; i++) {
+    vec3 pi = pw + dir * d;
+    float insideDist = -sdLavaWax(pi);
+    if (insideDist < 0.002) break;
+    d += max(insideDist * 0.9, 0.010);
+    if (d > 0.85) break;
+  }
+  return d;
+}
+
 // trace a ray inside the glass bottle looking strictly for molten wax blobs
 float traceWaxInside(vec3 p, vec3 dir, out float minWaxDist, out float glowAcc, out vec3 exitP) {
   float dIn = 0.012;
@@ -594,14 +662,25 @@ vec3 glassLamp(vec3 ro, vec3 rd, vec2 cell, vec2 local) {
       float seed = hash(cell);
       float tick = floor(u_time * (6.0 + seed * 10.0));
       float density = 0.34 + (1.0 - heightT * 0.35) * 0.22 + wLight * 0.36 + wRim * 0.22 + flow * 0.16 + u_bass * 0.16;
+      float heat = 0.0;
+      if (u_thermal > 0.5) {
+        float wDepth = waxThickness(pw, cIn);
+        heat = clamp(pow(wDepth / 0.36, 0.76) + (1.0 - heightT) * 0.10 + u_bass * 0.10 + u_shockwave * 0.08, 0.0, 1.0);
+        density = mix(density, 0.16 + heat * 0.84, 0.80);
+      }
       density += (hash(cell + tick) - 0.5) * (0.08 + u_treble * 0.6);
       density = clamp(density + u_shockwave * 0.12, 0.14, 1.0);
 
       float idx = floor(density * (u_glyphCount - 1.0) + 0.5);
       float ink = texture(u_glyphs, vec2((idx + local.x) / u_glyphCount, 1.0 - local.y)).r;
 
-      vec3 glyphCol = mix(mainWax, hotWax, smoothstep(0.45, 0.95, density));
-      glyphCol = mix(glyphCol, compWax, smoothstep(0.35, 0.95, flow) * 0.55);
+      vec3 glyphCol;
+      if (u_thermal > 0.5) {
+        glyphCol = thermalRamp(heat);
+      } else {
+        glyphCol = mix(mainWax, hotWax, smoothstep(0.45, 0.95, density));
+        glyphCol = mix(glyphCol, compWax, smoothstep(0.35, 0.95, flow) * 0.55);
+      }
       through = mix(liquidBg, glyphCol * 1.08, ink);
     }
   } else {
@@ -612,20 +691,27 @@ vec3 glassLamp(vec3 ro, vec3 rd, vec2 cell, vec2 local) {
       float hw = pw.y - LAMP_Y0;
       float heightT = clamp((hw - LAMP_GLASS_BOT) / (LAMP_GLASS_TOP - LAMP_GLASS_BOT), 0.0, 1.0);
 
-      vec3 bulbDir = normalize(vec3(0.0, LAMP_Y0 + 0.52, 0.0) - pw);
-      float underLit = max(dot(nw, bulbDir) * 0.5 + 0.5, 0.0);
-      float keyLit = max(dot(nw, normalize(vec3(-0.5, 0.6, 0.7))) * 0.5 + 0.5, 0.0);
-      float rim = pow(max(1.0 - max(dot(nw, -inside), 0.0), 0.0001), 2.1);
+      if (u_thermal > 0.5) {
+        float wDepth = waxThickness(pw, inside);
+        float heat = clamp(pow(wDepth / 0.36, 0.76) + (1.0 - heightT) * 0.10 + u_bass * 0.10 + u_shockwave * 0.08, 0.0, 1.0);
+        float waxSpec = pow(max(dot(reflect(inside, nw), normalize(vec3(-0.4, 0.85, 0.6))), 0.0001), 28.0) * 0.24;
+        through = thermalRamp(heat) + waxSpec;
+      } else {
+        vec3 bulbDir = normalize(vec3(0.0, LAMP_Y0 + 0.52, 0.0) - pw);
+        float underLit = max(dot(nw, bulbDir) * 0.5 + 0.5, 0.0);
+        float keyLit = max(dot(nw, normalize(vec3(-0.5, 0.6, 0.7))) * 0.5 + 0.5, 0.0);
+        float rim = pow(max(1.0 - max(dot(nw, -inside), 0.0), 0.0001), 2.1);
 
-      float heat = clamp((1.0 - heightT * 0.68) * (0.42 + 0.58 * underLit) + u_bass * 0.24 + u_shockwave * 0.12, 0.0, 1.35);
-      vec3 waxCol = mix(coolWax, mainWax, smoothstep(0.08, 0.58, heat * 0.74 + keyLit * 0.34));
-      waxCol = mix(waxCol, hotWax, smoothstep(0.60, 1.12, heat) * (0.68 + 0.32 * underLit));
-      waxCol = mix(waxCol, compWax, rim * heightT * 0.35);
+        float heat = clamp((1.0 - heightT * 0.68) * (0.42 + 0.58 * underLit) + u_bass * 0.24 + u_shockwave * 0.12, 0.0, 1.35);
+        vec3 waxCol = mix(coolWax, mainWax, smoothstep(0.08, 0.58, heat * 0.74 + keyLit * 0.34));
+        waxCol = mix(waxCol, hotWax, smoothstep(0.60, 1.12, heat) * (0.68 + 0.32 * underLit));
+        waxCol = mix(waxCol, compWax, rim * heightT * 0.35);
 
-      float waxSpec = pow(max(dot(reflect(inside, nw), normalize(vec3(-0.4, 0.85, 0.6))), 0.0001), 28.0) * 0.34;
-      float liquidVeil = exp(-waxHit * mix(0.18, 0.36, u_tint));
-      through = mix(liquidCol * 0.5, waxCol + waxSpec, liquidVeil);
-      through += hotWax * (0.09 + u_bass * 0.11) * (1.0 - heightT * 0.55);
+        float waxSpec = pow(max(dot(reflect(inside, nw), normalize(vec3(-0.4, 0.85, 0.6))), 0.0001), 28.0) * 0.34;
+        float liquidVeil = exp(-waxHit * mix(0.18, 0.36, u_tint));
+        through = mix(liquidCol * 0.5, waxCol + waxSpec, liquidVeil);
+        through += hotWax * (0.09 + u_bass * 0.11) * (1.0 - heightT * 0.55);
+      }
     } else {
       float hExit = exitP.y - LAMP_Y0;
       if (hExit <= LAMP_GLASS_BOT + 0.005 || hExit >= LAMP_GLASS_TOP - 0.005) {

@@ -9,6 +9,7 @@ A browser-based fluid audio visualizer that reacts to uploaded songs or live mic
 - captures webgl frames directly from the canvas via `MediaRecorder` (`60 FPS`) and downloads a `.webm` clip
 - saves each visitor's past uploaded tracks using firebase anonymous auth, storage, & firestore.
 - double click to reset zoom
+- choose Clear to restore the default glass appearance, or Thermal to color blobs by estimated thickness from cool violet to hot yellow-white
 
 ## setup
 ```bash

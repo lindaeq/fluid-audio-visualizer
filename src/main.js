@@ -139,6 +139,7 @@ const PALETTES = {
   orange: ['#9c3b3f', '#ff9a62', '#ffe3c2', '#ff6f91'],
   green: ['#177a70', '#72ffaa', '#e2ffd9', '#5fd8ff'],
   purple: ['#4b3799', '#b67cff', '#e7d9ff', '#6fc3ff'],
+  thermal: ['#280c72', '#e13264', '#fff49c', '#ff7b00'],
 };
 const toRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
@@ -464,6 +465,7 @@ function animate(now) {
     camera: [view.yaw + Math.sin(elapsed * 0.15) * 0.2, view.pitch, view.distance],
     palette,
     tint: colorName === 'clear' ? 0 : 1,
+    thermal: colorName === 'thermal',
     ascii: asciiOn,
     lava: lavaOn,
     is2d,

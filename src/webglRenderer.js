@@ -31,6 +31,7 @@ export class WebGLRenderer {
       camera: this.gl.getUniformLocation(this.program, 'u_camera'),
       palette: this.gl.getUniformLocation(this.program, 'u_palette'),
       tint: this.gl.getUniformLocation(this.program, 'u_tint'),
+      thermal: this.gl.getUniformLocation(this.program, 'u_thermal'),
       ascii: this.gl.getUniformLocation(this.program, 'u_ascii'),
       lava: this.gl.getUniformLocation(this.program, 'u_lava'),
       is2d: this.gl.getUniformLocation(this.program, 'u_is2d'),
@@ -127,6 +128,7 @@ export class WebGLRenderer {
     const dpr = this.canvas.width / this.canvas.clientWidth || 1;
     gl.uniform3fv(this.uniforms.palette, state.palette);
     gl.uniform1f(this.uniforms.tint, state.tint);
+    gl.uniform1f(this.uniforms.thermal, state.thermal ? 1 : 0);
     gl.uniform1f(this.uniforms.ascii, state.ascii ? 1 : 0);
     gl.uniform1f(this.uniforms.lava, state.lava ? 1 : 0);
     gl.uniform1f(this.uniforms.is2d, state.is2d ? 1 : 0);
