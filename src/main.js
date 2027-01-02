@@ -3,7 +3,7 @@ import fragSource from './shaders/liquid.frag?raw';
 import { AudioEngine } from './audioEngine.js';
 import { WebGLRenderer } from './webglRenderer.js';
 import { recordCanvasLoop } from './recorder.js';
-import { getUserTracks, isFirebaseEnabled, saveUserTrack } from './firebaseStorage.js';
+import { getRecentTracks, saveRecentTrack } from './localTrackStore.js';
 
 const MAX_RECENT_TRACKS = 3;
 
@@ -303,20 +303,19 @@ audio.onStateChange = () => {
   setMicActive(audio.mode === 'mic');
 };
 
-// pull saved tracks from firestore on load
+// Restore this browser's recent uploads.
 async function loadSavedTracks() {
-  const saved = await getUserTracks();
-  if (saved.length === 0) return;
-
-  // skip overwriting if user already uploaded locally during load
-  if (recentFiles.some((item) => item.isLocal)) return;
-
-  recentFiles = saved.slice(0, MAX_RECENT_TRACKS).map((track) => ({
-    name: track.name,
-    url: track.url,
-    isLocal: false,
-  }));
-  renderRecentFiles();
+  try {
+    const saved = await getRecentTracks();
+    for (const track of saved) {
+      if (recentFiles.length >= MAX_RECENT_TRACKS) break;
+      if (recentFiles.some((item) => item.name === track.name)) continue;
+      recentFiles.push({ name: track.name, url: URL.createObjectURL(track.blob), isLocal: true });
+    }
+    renderRecentFiles();
+  } catch (err) {
+    console.warn('Local audio storage unavailable:', err);
+  }
 }
 
 loadSavedTracks();
@@ -373,7 +372,7 @@ micBtn.onclick = async () => {
   }
 };
 
-// play upload immediately, then sync to firebase in background
+// Play immediately and save the latest three uploads on this device.
 uploadInput.onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -392,15 +391,11 @@ uploadInput.onchange = async (e) => {
 
   uploadInput.value = '';
   renderRecentFiles();
+  saveRecentTrack(file).catch((err) => {
+    console.warn('Local audio save failed:', err);
+    showAudioError('Could not save audio in this browser.');
+  });
   await playTrack(item);
-
-  // Keep local URLs for this session; saved URLs are loaded on the next visit.
-  if (isFirebaseEnabled) {
-    saveUserTrack(file)
-      .catch((err) => {
-        console.warn('cloud upload skipped:', err);
-      });
-  }
 };
 
 const RECORD_MS = 5000;

@@ -7,7 +7,7 @@ A browser-based fluid audio visualizer that reacts to uploaded songs or live mic
 - processes live microphone input, uploaded audio, via web audio api (`AnalyserNode`) across various frequency bands
 - tracks a 43-frame energy buffer to detect drum kicks, bass spikes, and trigger radial screen ripples
 - captures webgl frames directly from the canvas via `MediaRecorder` (`60 FPS`) and downloads a `.webm` clip
-- saves each visitor's past uploaded tracks using firebase anonymous auth, storage, & firestore.
+- saves the latest three uploads in each visitor's browser using IndexedDB.
 - double click to reset zoom
 - choose Clear to restore the default glass appearance, or Thermal to color blobs by estimated thickness from cool violet to hot yellow-white
 
@@ -16,3 +16,5 @@ A browser-based fluid audio visualizer that reacts to uploaded songs or live mic
 npm install
 npm run dev
 ```
+
+Recent uploads are stored on the current browser and device. Clearing site data removes them. Browser storage limits and private browsing may affect persistence. No Firebase configuration or paid storage is needed.
