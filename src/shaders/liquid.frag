@@ -1,3 +1,5 @@
+#version 300 es
+
 /*
 ★ liquid.frag
 
@@ -20,7 +22,6 @@ glsl fragment shader
     - raymarches molten wax blobs that come out of a bottom part (sdLavaWax)
 */
 
-#version 300 es
 precision highp float;
 
 out vec4 fragColor;
