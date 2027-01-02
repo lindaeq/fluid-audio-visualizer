@@ -1,3 +1,19 @@
+/*
+★ main.js
+
+app loop,  physics math, & ui wiring
+* combines ui audio analysis and gpu rendering into a loop (๑ᵔ⤙ᵔ๑)
+
+stuff:
+- moveBlobs(step): has standard pairs mode and lava lamp mode (PAIRS and LAVA_BLOBS)
+- tracks touch/pointer/mouse stuff on the canvas for the dragging, zooming, +/- keyboard shortcuts and ofc
+  the double-click space reset
+- color swatch selection (Float32Array)
+- ascii layer, 2d vs 3d, h HUD display and toggling
+- loads the saved recent tracks from localTrackStore.js when startup
+  - creates blob: URLs for playnack, and updates recent tracks etc. etc.
+*/
+
 import vertSource from './shaders/quad.vert?raw';
 import fragSource from './shaders/liquid.frag?raw';
 import { AudioEngine } from './audioEngine.js';

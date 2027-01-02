@@ -1,3 +1,13 @@
+/*
+★ recorder.js
+
+captures 60fps video stream from webgl <canvas> aka captureStream(6)
+- merges this with live audio from audioEngine.getRecordingStream()
+
+- uses MediaRecorder API to record chunks for durationMs (5 secs) and stops only vid capture, bundles
+- to .webm file, and downloads to browser
+*/
+
 // captures canvas + audio to webm and auto-downloads
 export function recordCanvasLoop(canvas, audioStream, durationMs = 5000, onProgress) {
   return new Promise((resolve) => {

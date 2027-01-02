@@ -1,3 +1,22 @@
+/*
+★ webglRenderer.js
+
+gpu shader & ascii pipeline
+
+class that bridges js state to webgl2 fragment shader (liquid.frag file)
+- draws 2 triangles (-1) to (+1)
+- preserveDrawingBuffer: true to prevent blank black frames for recorder.js
+- 15 ascii characters, .:-~=+*xoa#%&@ 
+- render: every animation frame it resized canvas and pushes updated values
+    - u_bass
+    - u_blobs
+    - u_camera
+    - u_palette
+    - u_lava
+    - etc.
+  to the shader before calling drawArrays
+*/
+
 export class WebGLRenderer {
   constructor(canvas, vertSource, fragSource) {
     this.canvas = canvas;

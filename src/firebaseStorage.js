@@ -1,3 +1,18 @@
+/*
+★ firebaseStorage.js
+
+* unused
+old cloud storage alternative to ./localTrackStore.js 
+because Blaze plan is paid :( for audio storage but indexed db is free ദ്ദി(˵ •̀ ᴗ - ˵ ) ✧
+but will not sync across devices.
+
+- built to sign visitors in via firebase anonymous auth
+- upload files up to 10 MB to firebase storage
+- save metadata (data bout data) in firestore under users/{uid}/recent_tracks
+- only recent 3 recordings
+
+*/
+
 import { initializeApp } from 'firebase/app';
 import { getAuth, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import {

@@ -1,4 +1,21 @@
-// handles web audio fft + beat detection
+/*
+★ audioEngine.js
+
+uses browser's web audio api such that the rest of the app only uses number
+- creates an AudioContext and sets up AnalyserNode to inspect sound frequencies.
+- also uses MediaStreamDestination node to capture audio without clashing with speaker playback
+
+file mode: creates <audio> element that loops, routes sound to analyser and speaks
+mic mode: uses live mic audio via getUserMedia and routes only to analyser and recorder
+* note- ctx.destination is skipped to prevent speaker feedback
+
+update
+- runs every frame to extract
+  - averaged low mid high frequency bins (bass, mid, treble)
+    - lerp (linear interpolation) so visuals are smooth, not jittery
+  - 8 logarithmic bands spectrum extracted, tracking peak volume
+  - rms (overall volume) and transient (sudden volume jumps) to speed/slow nodes
+*/
 export class AudioEngine {
   constructor() {
     this.ctx = null;

@@ -1,5 +1,7 @@
 /*
-recent tracks cache (indexeddb)
+★ localTrackStore.js
+
+recent tracks cache (indexeddb) instead of firebaseStorage.js
 
 caches up to 3 uploaded audio files directly in the browser so they survive refreshes
 and tab closes (indexeddb is used instead of localstorage so raw audio blobs can be saved).

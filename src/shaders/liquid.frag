@@ -1,3 +1,25 @@
+/*
+★ liquid.frag
+
+glsl fragment shader
+
+- decides what color each pixel should be based on audio uniforms
+  * audio uniform is global var in webgl shader that receives real-time sound data from .js on frames
+- no polygons; uses sdg and smin, map to define blobs by math measuring distance to 8 spheres (u_blobs[8])
+
+- raymarching (ro, rd) up to 72 steps fwd to find where it hits surface
+  - draws shadow and infinite floor grid (sampleFloor) and studio
+- glass: refractive glass & dispersion (refract) at different angles, blends in fresnel
+
+- thermalRamp: heatmap mode
+    * when active, measures how thick blob/wax is along the ray (depth) to create thermal heatmap color setting
+
+- 3d lava lamp 
+  - glassLamp, sdLampBase, sdLavaWax 
+    - builds hourglass shape out of sdCappedConeY
+    - raymarches molten wax blobs that come out of a bottom part (sdLavaWax)
+*/
+
 #version 300 es
 precision highp float;
 
